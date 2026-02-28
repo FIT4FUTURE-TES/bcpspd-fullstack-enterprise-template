@@ -1,0 +1,31 @@
+<!-- Modal backdrop -->
+<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+  <div class="bg-white rounded-xl shadow-2xl w-full max-w-sm">
+
+    <!-- Header -->
+    <div class="px-6 pt-6 pb-4">
+      <h3 class="text-base font-semibold text-slate-800">{{ title }}</h3>
+      @if (message) {
+        <p class="text-sm text-slate-500 mt-1">{{ message }}</p>
+      }
+    </div>
+
+    <!-- Actions -->
+    <div class="flex gap-3 px-6 pb-6 justify-end">
+      <button (click)="cancelled.emit()"
+        class="px-4 py-2 text-sm border border-slate-200 rounded-lg text-slate-600
+               hover:bg-slate-50 transition-colors font-medium">
+        {{ cancelLabel }}
+      </button>
+      <button (click)="confirmed.emit()"
+        class="px-4 py-2 text-sm rounded-lg text-white font-medium transition-colors"
+        [class.bg-red-600]="danger"
+        [class.hover:bg-red-700]="danger"
+        [class.bg-blue-600]="!danger"
+        [class.hover:bg-blue-700]="!danger">
+        {{ confirmLabel }}
+      </button>
+    </div>
+
+  </div>
+</div>

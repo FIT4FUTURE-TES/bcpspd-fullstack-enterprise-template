@@ -1,0 +1,74 @@
+﻿# ==========================================
+# ENTERPRISEAPP Backend API - Multi-Stage Dockerfile
+# ==========================================
+# This Dockerfile uses multi-stage builds to:
+# 1. Build: Restore dependencies and compile the application
+# 2. Publish: Create optimized release build
+# 3. Runtime: Run with minimal Alpine-based runtime image
+# ==========================================
+
+# ==================== STAGE 1: BUILD ====================
+FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine AS build
+WORKDIR /src
+
+# Copy solution file
+COPY ["EnterpriseApp.WebAPI.sln", "./"]
+
+# Copy project files
+COPY ["EnterpriseApp.WebAPI/EnterpriseApp.WebAPI.csproj", "EnterpriseApp.WebAPI/"]
+COPY ["EnterpriseApp.Application/EnterpriseApp.Application.csproj", "EnterpriseApp.Application/"]
+COPY ["EnterpriseApp.Core/EnterpriseApp.Core.csproj", "EnterpriseApp.Core/"]
+COPY ["EnterpriseApp.Infrastructure/EnterpriseApp.Infrastructure.csproj", "EnterpriseApp.Infrastructure/"]
+
+# Restore dependencies (cached layer if no changes)
+RUN dotnet restore "EnterpriseApp.WebAPI/EnterpriseApp.WebAPI.csproj"
+
+# Copy all source code
+COPY . .
+
+# Build the application
+WORKDIR "/src/EnterpriseApp.WebAPI"
+RUN dotnet build "EnterpriseApp.WebAPI.csproj" -c Release -o /app/build
+
+# ==================== STAGE 2: PUBLISH ====================
+FROM build AS publish
+RUN dotnet publish "EnterpriseApp.WebAPI.csproj" \
+    -c Release \
+    -o /app/publish \
+    --no-restore \
+    /p:UseAppHost=false
+
+# ==================== STAGE 3: RUNTIME ====================
+FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS runtime
+
+# Install curl for healthchecks
+RUN apk add --no-cache curl
+
+# Create non-root user for security
+RUN addgroup -g 1000 appuser && \
+    adduser -D -u 1000 -G appuser appuser
+
+WORKDIR /app
+
+# Copy published application from publish stage
+COPY --from=publish /app/publish .
+
+# Create logs directory with proper permissions
+RUN mkdir -p /app/logs && chown -R appuser:appuser /app
+
+# Switch to non-root user
+USER appuser
+
+# Expose port
+EXPOSE 5000
+
+# Environment variables (can be overridden in docker-compose)
+ENV ASPNETCORE_URLS=http://+:5000
+ENV ASPNETCORE_ENVIRONMENT=Production
+
+# Health check endpoint
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD curl -f http://localhost:5000/health || exit 1
+
+# Start the application
+ENTRYPOINT ["dotnet", "EnterpriseApp.WebAPI.dll"]

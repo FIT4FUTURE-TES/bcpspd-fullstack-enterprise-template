@@ -1,0 +1,127 @@
+﻿name: Backend CI
+
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# Triggers:
+#   - Push to main or dev (when API or Dockerfile changes)
+#   - Any pull request targeting main or dev
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'services/api/**'
+      - 'infra/docker/Dockerfile.api'
+      - '.github/workflows/ci-backend.yml'
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'services/api/**'
+      - 'infra/docker/Dockerfile.api'
+      - '.github/workflows/ci-backend.yml'
+
+env:
+  DOTNET_VERSION: '8.0.x'
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/ENTERPRISEAPP-api
+
+jobs:
+  # â”€â”€ 1. Build & Test â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  # Runs on every push AND every pull request.
+  # A failed build or test blocks the merge.
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore dependencies
+        working-directory: services/api
+        run: dotnet restore
+
+      - name: Build (Release)
+        working-directory: services/api
+        run: dotnet build --no-restore --configuration Release
+
+      - name: Run unit tests
+        working-directory: services/api
+        # Gracefully skips when no unit test projects exist yet.
+        # Tests tagged "Integration" are excluded â€” those run in ci-integration.yml.
+        run: |
+          TEST_PROJECTS=$(find . -name "*.UnitTests.csproj" -o -name "*.Tests.csproj" 2>/dev/null | head -20)
+          if [ -n "$TEST_PROJECTS" ]; then
+            dotnet test --no-build --configuration Release \
+              --filter "Category!=Integration" \
+              --logger "trx;LogFileName=results.trx" \
+              --results-directory ./TestResults
+          else
+            echo "No unit test projects found â€” skipping. Add tests/api/EnterpriseApp.UnitTests/ to enable."
+          fi
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: services/api/**/TestResults/*.trx
+          if-no-files-found: ignore
+
+  # â”€â”€ 2. Docker Build & Push â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  # Only runs after a successful build, and only on pushes (not PRs).
+  # Tags:
+  #   dev  branch  â†’ ghcr.io/.../ENTERPRISEAPP-api:dev, ENTERPRISEAPP-api:dev-<sha>
+  #   main branch  â†’ ghcr.io/.../ENTERPRISEAPP-api:latest, ENTERPRISEAPP-api:main-<sha>
+  docker:
+    name: Docker Build & Push
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    if: github.event_name == 'push'
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            # dev branch  â†’ :dev  and  :dev-abc1234
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=sha,prefix=dev-,enable=${{ github.ref == 'refs/heads/dev' }},format=short
+            # main branch â†’ :latest  and  :main-abc1234
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=main-,enable=${{ github.ref == 'refs/heads/main' }},format=short
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push API image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: infra/docker/Dockerfile.api
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Layer caching via GitHub Actions cache â€” speeds up subsequent builds
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

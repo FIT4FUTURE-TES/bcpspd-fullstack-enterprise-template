@@ -1,0 +1,21 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Scrape Prometheus itself
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Scrape the .NET API (requires Prometheus metrics endpoint)
+  # Add app.MapPrometheusScrapingEndpoint() to Program.cs to enable this
+  - job_name: 'api'
+    static_configs:
+      - targets: ['api:5000']
+    metrics_path: '/metrics'
+
+  # Scrape Loki
+  - job_name: 'loki'
+    static_configs:
+      - targets: ['loki:3100']

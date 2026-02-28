@@ -1,0 +1,171 @@
+﻿name: Integration Tests
+
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+# Triggers:
+#   - Push to main only (runs after unit CI passes in the full stack)
+#   - Manual dispatch (run any time via GitHub Actions UI)
+#
+# This workflow spins up the full Docker stack (postgres, redis, minio, api)
+# and runs integration tests against live services.
+# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/api/**'
+      - 'tests/**'
+      - 'infra/docker-compose.yml'
+      - '.github/workflows/ci-integration.yml'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Branch to test'
+        required: false
+        default: 'main'
+
+env:
+  DOTNET_VERSION: '8.0.x'
+
+jobs:
+  integration-tests:
+    name: Integration Tests (Full Stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # â”€â”€ Service containers provided by GitHub Actions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # These match what docker-compose.yml provides locally.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ENTERPRISEAPP_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: changeme123
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      minio:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: minioadmin123
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "curl -f http://localhost:9000/minio/health/live"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        # MinIO requires a startup command â€” use entrypoint override via env
+        # The server command is passed as the image CMD
+        # Note: GitHub Actions services don't support CMD override directly,
+        # so we use the environment variable approach for health checks only.
+        # Actual MinIO startup is handled by the image default CMD "server /data"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore dependencies
+        working-directory: services/api
+        run: dotnet restore
+
+      - name: Build (Release)
+        working-directory: services/api
+        run: dotnet build --no-restore --configuration Release
+
+      - name: Run integration tests
+        working-directory: services/api
+        env:
+          # Override connection strings to point at the GitHub-hosted service containers
+          ConnectionStrings__PostgreSQL: "Host=localhost;Port=5432;Database=ENTERPRISEAPP_test;Username=postgres;Password=changeme123"
+          ConnectionStrings__Redis: "localhost:6379"
+          MinIO__Endpoint: "localhost:9000"
+          MinIO__AccessKey: "minioadmin"
+          MinIO__SecretKey: "minioadmin123"
+          Jwt__Secret: "ci-test-secret-that-is-at-least-32-characters-long"
+          Jwt__Issuer: "ENTERPRISEAPP-CI"
+          Jwt__Audience: "ENTERPRISEAPP-CI"
+          ASPNETCORE_ENVIRONMENT: Testing
+        run: |
+          TEST_PROJECTS=$(find . -name "*.IntegrationTests.csproj" 2>/dev/null | head -20)
+          if [ -n "$TEST_PROJECTS" ]; then
+            dotnet test --no-build --configuration Release \
+              --filter "Category=Integration" \
+              --logger "trx;LogFileName=integration-results.trx" \
+              --results-directory ./TestResults
+          else
+            echo "No integration test projects found â€” skipping."
+            echo "Add tests/api/EnterpriseApp.IntegrationTests/ to enable."
+          fi
+
+      - name: Upload integration test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-results
+          path: services/api/**/TestResults/*.trx
+          if-no-files-found: ignore
+
+      # â”€â”€ API smoke test â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      # Even without a test project, verify the API starts and health checks pass.
+      - name: API smoke test (start + health check)
+        env:
+          ConnectionStrings__PostgreSQL: "Host=localhost;Port=5432;Database=ENTERPRISEAPP_test;Username=postgres;Password=changeme123"
+          ConnectionStrings__Redis: "localhost:6379"
+          MinIO__Endpoint: "localhost:9000"
+          MinIO__AccessKey: "minioadmin"
+          MinIO__SecretKey: "minioadmin123"
+          Jwt__Secret: "ci-test-secret-that-is-at-least-32-characters-long"
+          Jwt__Issuer: "ENTERPRISEAPP-CI"
+          Jwt__Audience: "ENTERPRISEAPP-CI"
+          ASPNETCORE_ENVIRONMENT: Testing
+          ASPNETCORE_URLS: "http://+:5000"
+        run: |
+          cd services/api/EnterpriseApp.WebAPI
+          dotnet run --no-build --configuration Release &
+          API_PID=$!
+          echo "API started with PID $API_PID"
+
+          # Wait up to 30s for the API to become ready
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:5000/health > /dev/null 2>&1; then
+              echo "âœ… API is healthy after ${i}s"
+              break
+            fi
+            echo "Waiting for API... ($i/30)"
+            sleep 1
+          done
+
+          # Assert health endpoint returns Healthy
+          RESPONSE=$(curl -sf http://localhost:5000/health)
+          echo "Health response: $RESPONSE"
+          if echo "$RESPONSE" | grep -q '"status":"Healthy"'; then
+            echo "âœ… Smoke test passed"
+          else
+            echo "âŒ Smoke test failed â€” API did not report Healthy"
+            kill $API_PID 2>/dev/null || true
+            exit 1
+          fi
+
+          kill $API_PID 2>/dev/null || true

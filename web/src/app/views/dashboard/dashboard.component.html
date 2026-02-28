@@ -1,0 +1,45 @@
+<div class="p-6">
+      <!-- FR-P3: Improves perceived performance -->
+      <h2 class="text-3xl font-extrabold text-gray-900 mb-6 border-b pb-2 border-gray-200">Secure Dashboard</h2>
+      
+      <div class="bg-white p-6 rounded-xl shadow-lg border border-primary-brand/30">
+        <p class="text-lg text-gray-700">
+          Welcome, <span class="font-semibold text-primary-brand">{{ authService.user()?.email }}</span>.
+          Your enterprise role is: <span class="font-bold uppercase text-red-600">{{ authService.userRole() }}</span>.
+        </p>
+
+        <!-- FR-S4: Role-Based UI Control Example -->
+        <div *ngIf="authService.userRole() === 'ADMIN'" class="mt-4 p-4 bg-yellow-50 border-l-4 border-yellow-500 rounded-md">
+          <p class="text-sm font-medium text-yellow-800">
+            ADMIN VIEW: You have elevated privileges.
+          </p>
+        </div>
+      </div>
+
+      <!-- Feature Data Section: Demonstrates authenticated API call -->
+      <div class="mt-8">
+        <h3 class="text-xl font-bold mb-4 text-gray-800">Feature Data (Simulated API Access)</h3>
+        
+        <button (click)="featureService.loadFeatureData()" 
+          [disabled]="featureService.dataState().isLoading"
+          class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-5 rounded-lg transition duration-200 disabled:opacity-50 shadow-md">
+          <span *ngIf="!featureService.dataState().isLoading">Call API Gateway (Auth Required)</span>
+          <span *ngIf="featureService.dataState().isLoading">Loading Data...</span>
+        </button>
+
+        <!-- FR-P5: Consistent Error/Feedback -->
+        <div *ngIf="featureService.dataState().error" class="mt-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-lg">
+          <strong>API Error:</strong> {{ featureService.dataState().error }}
+        </div>
+
+        <!-- FR-A3.4: Displaying the Feature State Data -->
+        <ul *ngIf="featureService.dataState().data" class="mt-4 space-y-2">
+          <li *ngFor="let item of featureService.dataState().data"
+            [class.bg-indigo-50]="item.role === 'USER'"
+            [class.bg-red-50]="item.role === 'ADMIN'"
+            class="p-4 border border-gray-200 rounded-lg shadow-sm">
+            <span class="font-medium text-gray-800">{{ item.name }}</span> (Role: {{ item.role }})
+          </li>
+        </ul>
+      </div>
+    </div>

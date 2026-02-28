@@ -1,0 +1,19 @@
+@if (totalPages > 1) {
+  <div class="flex items-center justify-between px-4 py-3 border-t border-slate-100 bg-slate-50">
+    <span class="text-xs text-slate-500">
+      Page {{ page }} of {{ totalPages }} &middot; {{ totalItems }} total
+    </span>
+    <div class="flex gap-2">
+      <button (click)="prev.emit()" [disabled]="page === 1"
+        class="px-3 py-1 text-xs border border-slate-200 rounded-md bg-white
+               hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+        ← Prev
+      </button>
+      <button (click)="next.emit()" [disabled]="page === totalPages"
+        class="px-3 py-1 text-xs border border-slate-200 rounded-md bg-white
+               hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+        Next →
+      </button>
+    </div>
+  </div>
+}

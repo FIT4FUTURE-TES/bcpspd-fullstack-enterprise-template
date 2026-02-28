@@ -1,0 +1,10 @@
+# Ignore the .vs folder anywhere in the repository
+**/.vs/
+
+# Also ignore build output folders for all projects
+**/bin/
+**/obj/
+
+# Ignore user-specific settings
+*.user
+*.suo

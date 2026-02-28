@@ -1,0 +1,10 @@
+/* PrimeNG 17+ no longer uses resources/ CSS files — theming is handled via providePrimeNG() */
+@import 'primeicons/primeicons.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body { height: 100%; }
+body { margin: 0; font-family: Roboto, "Helvetica Neue", sans-serif; }
+

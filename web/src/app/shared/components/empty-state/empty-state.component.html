@@ -1,0 +1,14 @@
+<div class="py-12 text-center">
+  <div class="text-5xl mb-4">{{ icon }}</div>
+  <h3 class="text-base font-semibold text-slate-600 mb-1">{{ title }}</h3>
+  @if (message) {
+    <p class="text-sm text-slate-400 mb-4">{{ message }}</p>
+  }
+  @if (actionLabel) {
+    <button (click)="action.emit()"
+      class="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white
+             rounded-lg font-medium transition-colors">
+      {{ actionLabel }}
+    </button>
+  }
+</div>
